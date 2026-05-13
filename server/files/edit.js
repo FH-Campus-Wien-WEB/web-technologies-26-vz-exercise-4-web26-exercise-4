@@ -1,84 +1,75 @@
-function setMovie(movie) {
+// Function runs when the page loads
+window.onload = async function () {
+  // Create a new URLSearchParams object to read the '?imdbID=xxx' from the address bar
+  const urlParams = new URLSearchParams(window.location.search);
+  // Extract the specific ID
+  const imdbID = urlParams.get("imdbID");
 
-  for (const element of document.forms[0].elements) {
-    const name = element.id;
-    const value = movie[name];
-    
-    if (name === "Genres") {
-      const options = element.options;
-      for (let index = 0; index < options.length; index++) {
-        const option = options[index];
-        option.selected = value.indexOf(option.value) >= 0;
+  // If there is an ID in the URL, fetch the data
+  if (imdbID) {
+    try {
+      // Use Fetch API to GET the specific movie from the protected endpoint
+      const res = await fetch(`/movies/${imdbID}`);
+      // If the server says 401, the user is not logged in
+      if (res.status === 401) {
+        alert("Please log in first.");
+        // Redirect back to index page to log in
+        location.href = "index.html";
+        return;
       }
-    } else {
-      element.value = value;
+
+      // Parse the response
+      const movie = await res.json();
+
+      // Pre-fill the form inputs with the existing data
+      document.getElementById("imdbID").value = movie.imdbID;
+      document.getElementById("Title").value = movie.Title;
+      document.getElementById("Runtime").value = movie.Runtime;
+      document.getElementById("Plot").value = movie.Plot;
+
+      // We save the entire original movie object globally so we don't lose the other fields (Genres, Poster, etc.) when saving
+      window.originalMovieData = movie;
+    } catch (e) {
+      alert("Error loading movie");
     }
   }
-}
 
-function getMovie() {
-  const movie = {};
+  // Attach event listener to the form to handle saving
+  document
+    .getElementById("editForm")
+    .addEventListener("submit", async (event) => {
+      // Prevent page reload on submit
+      event.preventDefault();
 
-  const elements = Array.from(document.forms[0].elements).filter(element => element.id)
+      // Grab the ID from the hidden field
+      const id = document.getElementById("imdbID").value;
 
-  for (const element of elements) {
-    const name = element.id;
+      // Create a copy of the original movie data so we preserve Genres, Actors, etc.
+      const updatedMovie = { ...window.originalMovieData };
 
-    let value;
+      // Overwrite only the specific fields we allowed the user to edit
+      updatedMovie.Title = document.getElementById("Title").value;
+      // Parse the runtime to ensure it remains a number, not a string
+      updatedMovie.Runtime = parseInt(document.getElementById("Runtime").value);
+      updatedMovie.Plot = document.getElementById("Plot").value;
 
-    if (name === "Genres") {
-      value = [];
-      const options = element.options;
-      for (let index = 0; index < options.length; index++) {
-        const option = options[index];
-        if (option.selected) {
-          value.push(option.value);
+      try {
+        // Use Fetch API to send a PUT request to the server, updating the record
+        const res = await fetch(`/movies/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          // Convert the completely updated movie object into a JSON string
+          body: JSON.stringify(updatedMovie),
+        });
+
+        if (res.ok) {
+          // If the server confirms success, redirect back to the overview page
+          location.href = "index.html";
+        } else {
+          alert("Failed to save changes.");
         }
+      } catch (e) {
+        alert("Error saving: " + e.message);
       }
-    } else if (name === "Metascore" || name === "Runtime" || name === "imdbRating") {
-        value = Number(element.value);
-    } else if (name === "Actors" || name === "Directors" || name === "Writers") {
-      value = element.value.split(",").map((item) => item.trim());
-    } else {
-      value = element.value;
-    }
-
-    movie[name] = value;
-  }
-
-  return movie;
-}
-
-function putMovie() {
-  const movie = getMovie();
-
-  const xhr = new XMLHttpRequest()
-  xhr.onload = function() {
-    if (xhr.status == 200 || xhr.status === 204) {
-      location.href = 'index.html'
-    } else {
-      alert("Saving of movie data failed. Status code was " + response.status)
-    }
-  }
-  
-  xhr.open("PUT", "/movies/" + movie.imdbID)
-  xhr.setRequestHeader("Content-Type", "application/json")
-
-  xhr.send(JSON.stringify(movie))
-
-}
-
-/** Loading and setting the movie data for the movie with the passed imdbID */
-const imdbID = new URLSearchParams(window.location.search).get("imdbID");
-
-const xhr = new XMLHttpRequest();
-xhr.open("GET", "/movies/" + imdbID);
-xhr.onload = function() {
-  if (xhr.status === 200) {
-    setMovie(JSON.parse(xhr.responseText));
-  } else {
-    alert("Loading of movie data failed. Status was " + xhr.status + " - " + xhr.statusText);
-  } 
-}
-
-xhr.send()
+    });
+};
